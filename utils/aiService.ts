@@ -1,6 +1,7 @@
 
 import { GoogleGenAI } from "@google/genai";
 import { AIConfig } from "../types";
+import { localAiManager, AVAILABLE_LOCAL_MODELS } from "./LocalAiManager";
 
 export interface ContentPart {
   text?: string;
@@ -47,6 +48,16 @@ export const generateAIResponse = async (
   else {
     const baseUrl = config.baseUrl?.replace(/\/$/, '') || 'https://api.openai.com/v1';
     const endpoint = `${baseUrl}/chat/completions`;
+    
+    // Check if this is a WebLLM local model
+    if (baseUrl.includes('localhost:11434') && AVAILABLE_LOCAL_MODELS.some(m => m.id === config.model)) {
+      // Ensure model is loaded
+      await localAiManager.loadModel(config.model);
+      
+      // Combine messages into a single prompt for simplicity, or use chat completions if supported
+      const prompt = messages.map(m => m.parts.map(p => p.text).join(" ")).join("\n");
+      return await localAiManager.generate(prompt, systemInstruction);
+    }
     
     // Some local providers (like Ollama) might not require a key, but fetch might complain with empty header
     // or the server might expect *some* string. We default to 'dummy' if empty for custom types.
@@ -113,6 +124,16 @@ export const generateAIResponse = async (
 
 export const validateConnection = async (config: AIConfig): Promise<boolean> => {
   try {
+    const baseUrl = config.baseUrl?.replace(/\/$/, '') || 'https://api.openai.com/v1';
+    if (baseUrl.includes('localhost:11434') && AVAILABLE_LOCAL_MODELS.some(m => m.id === config.model)) {
+      // Check if model is downloaded
+      const isDownloaded = await localAiManager.checkModelDownloaded(config.model);
+      if (!isDownloaded) {
+        throw new Error("Model not downloaded yet.");
+      }
+      return true;
+    }
+
     const testMsg: Message[] = [{ role: 'user', parts: [{ text: 'Hello, are you online? Reply with yes.' }] }];
     await generateAIResponse(config, testMsg);
     return true;
